@@ -172,3 +172,7 @@ Pramodh added `LUXOR_API_KEY` to `.env` (prefix valid). Both Luxor paths ran in 
 - Pinned repository check on `conversation-sparring` at commit `f06aa89`: exit 0 in 1.08s, command `python3 -m compileall -q .`.
 
 Luxor emitted a `RESTRICTED_NETWORK` sandbox warning, which is expected on event credits. The agent was restarted so its process environment includes `LUXOR_API_KEY`.
+
+### Public GitHub repository
+
+The workspace was initialized as a Git repository and pushed publicly to `https://github.com/pramodh-bn/grill-me-on-my-code` (branch `main`, commit `10491158bd4f1bea5a2f0436a9eea2d0efcc51ee`). `.env`, virtual environments, `.codex/`, logs, and ZIP archives are ignored; a staged-content scan found no real credentials, and the published tree returns 404 for `.env`.
