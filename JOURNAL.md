@@ -1,0 +1,174 @@
+# Build journal — December 16, 2026
+
+## Why we started
+
+Pramodh is building **Grill Me on My Code**, a new project started December 14 for the Fireworks Ultra-fast Buildathon and Merry Shipmas. The idea is to help a developer explain and defend a codebase after writing it, including code produced with AI. The first milestone is five useful questions about a public GitHub repository, each backed by a verified file and line, in under 20 seconds end to end.
+
+We agreed on one public product for both events: a structured code assessment, not a chat interface. A visitor will enter a repository URL, answer questions about behavior, and see an evidence-backed report. The current work is the command-line first test; the web app and public URL have not been built or deployed.
+
+## Decisions made
+
+- Questions should target meaningful implementation details: defaults, thresholds, tolerances, timeouts, and fallback behavior. The model may select and phrase questions, but code must verify the cited value on its source line.
+- Grading belongs in code. The planned score is surfaced asked facts divided by total asked facts. No verified facts means no score.
+- Fetches and model input must be capped so a huge repository does not consume unbounded time or tokens. Partial scans must be labeled.
+- Failures such as an invalid URL, empty repository, rate limit, model error, or insufficient facts must produce a clear status rather than fabricated questions.
+- The Fireworks key comes from the environment. No secrets go in the repository, and deployment or remote pushes require separate approval.
+- The Shipmas project association is **`all-vibes`**. Pramodh confirmed that this project should be kept.
+
+The fuller rationale and failure behavior are in [DECISIONS.md](DECISIONS.md).
+
+## Nexus and event research
+
+We checked Fireworks' official documentation before implementing the model call. Nexus connects coding agents and applications to Fireworks models. Nexus Auto uses the model ID `auto`; Fireworks documents the chat-completions endpoint at `https://api.fireworks.ai/inference/v1/chat/completions`. The Buildathon requires using Nexus to build the new project. Shipmas requires a working public link without a private password wall. The same app can serve both events, but each has its own submission proof.
+
+The existing Nexus CLI could not run in this environment because no Node.js version is active. This Codex session has not been shown to be routed through Nexus. The application code is written to call Nexus Auto at runtime, but no live model call has succeeded yet, so Nexus usage has not been verified.
+
+## Work completed locally
+
+- [SHIPMAS_WRITEUP.md](SHIPMAS_WRITEUP.md): draft pitch, audience, difference, and demo flow for the Shipmas submission.
+- [DECISIONS.md](DECISIONS.md): happy path, edge cases, invariants, and error ownership, written before code.
+- [grill.py](grill.py): Python standard-library CLI that validates a public GitHub URL, pins a commit, fetches capped code files, extracts candidate literals, asks Nexus Auto for five questions, checks every selected fact against its cited line, and reports stage timings.
+- [tests/test_core.py](tests/test_core.py): tests for evidence verification, literal scoring, and the five-question pipeline with mocked external calls.
+- [README.md](README.md): run instructions and project-start note.
+- [TIMING_REPORT.md](TIMING_REPORT.md): measured attempt and its limitation.
+
+No code was copied from the earlier `conversation-sparring` repository. Its public GitHub identity was confirmed as `pramodh-bn/conversation-sparring`, and it remains the test input.
+
+## What passed and what did not
+
+Eight local tests passed, including a mocked five-question pipeline. Python compilation passed. The live CLI run failed at its first GitHub request because this workspace blocks outbound sockets (`WinError 10013`). The observed failure took 0.033 seconds; that is **not** a passing latency measurement. Candidate extraction on the real repository, Nexus response quality, the five live citations, and the under-20-second target remain unverified. No Fireworks credits were used in that attempt.
+
+The scorer currently recognizes literal values in answers. It is deterministic, but it does not prove a person understands the surrounding behavior. That is a limitation to address when building the answer experience.
+
+## Shipmas connection status
+
+The `ms_next_step` tool was not available in this chat. The prescribed `start.md` fallback could not be reached from the environment. Pramodh then supplied the connection instructions and created a project-level Codex configuration for the `merry-shipmas` server. The TOML parsed and contained the expected server name and URL. The tool still had not appeared in this chat at the time of this entry, so no Shipmas coaching, sign-in result, project update, or notification hook has been confirmed. We did not change the `all-vibes` project record.
+
+## Next checkpoint
+
+After Codex loads the Shipmas connection, call `ms_next_step` for `all-vibes` and check its returned project before following its coaching. Separately, run the Gate 1 CLI from an environment with outbound HTTPS and the existing Fireworks key, record the real per-stage timing, and inspect the five citations. Deployment and publishing remain pending Pramodh's approval.
+
+## Later clarification
+
+Pramodh clarified that Nexus is the **coding-agent connection** for the Buildathon. The application itself uses a Fireworks Ultra-fast inference router to phrase questions. The default router ID was updated to the latest one he supplied, ending in `deepseek-v4p1-flash-1017-ultrafast`. The earlier Nexus Auto runtime description above records the initial plan, not the current implementation. Pramodh's Nexus dashboard showed Codex at “Setup” and no input tokens yet, so use of Nexus to build this project is still unverified.
+
+## December 16 ? local UI integration
+
+Imported the user-provided Vercel UI ZIP into `ui/`; kept the ZIP in the workspace root. Added a loopback Python API for starting and grading sessions, wired the UI to it through the Next rewrite, and disabled the unsupported live interview lenses. Verified 18 Python tests, a TypeScript check, a production UI build, and one real same-origin API interview and grade. Sessions are memory-only and the app has not been deployed or pushed.
+
+## December 17, 2026 - restart handoff
+
+This entry updates the earlier status. Previous entries are a useful record of what was true at the time, but some statements about the UI, agent, model path, and live testing are now outdated.
+
+### Product direction
+
+The goal is to help AI-assisted builders understand and defend code they have already written. The useful interview is about behavior, edge cases, reasoning, tradeoffs, and evidence. A quiz that only asks for constants is a prototype step, not the product. The learning loop should help someone correct a misconception and then check whether they can explain a related, new case.
+
+### Current implementation
+
+- `grill.py` is the original literal-fact CLI. It scans a public GitHub repository, proposes questions through a model, verifies cited values in source, and computes a deterministic score.
+- `server.py` and `ui/` provide a local browser experience for starting and grading the five-question interview. No public web-app URL has been verified or deployed.
+- `behavior_demo.py` implements a narrow, text-only Python behavior interview. It uses AST checks on a supported branch, cites source lines, and demonstrates a hint and transfer question. It does not execute repository code or grade a free-form explanation.
+- `fetch_job.py` and `fetch_agent.py` are the first Fetch.ai integration. The agent acknowledges a chat message, fetches one public repository, verifies one supported branch, and returns one fixed cited question. It is not yet an adaptive multi-turn interviewer.
+- Fireworks Nexus is set up as the coding-agent connection for Codex. App model inference is a separate integration. Nebius inference has been tested; a live API response and valid cited questions were observed in earlier runs.
+- The UI is based on the user-provided Vercel ZIP and the working design direction explored with Lovable. Do not claim the UI is publicly hosted.
+
+### Fetch.ai status
+
+Pramodh reported connecting the mailbox agent and testing it in ASI:One. A public chat request returned a repository-pinned question with source citations. Typing the short handle as plain text routed to the agent, even though the handle was not selectable in the UI. Pramodh then changed the handle again; the new handle was not provided in this chat, so check with him before using it in copy or links.
+
+The known ASI:One chat URL from the conversation is:
+https://asi1.ai/chat/9d716ba2-f522-41ed-840e-3098f45ad596?from=profile
+
+The agent's demonstrated capability remains one question per message. It does not yet wait for an answer, diagnose misunderstanding, provide answer-dependent follow-up, or create a learning debrief.
+
+### Latest local checks
+
+- On December 17, `uv run python -m unittest discover -s tests -q` passed all 42 tests. This was run without loading `.env`.
+- Running the same suite with `uv run --env-file .env` produced four Nebius test failures. The local environment selects the Responses API, while the affected fixtures appear to mock chat-completions responses. Isolate test configuration, then rerun both intended API paths.
+- A Kannada intro PDF was created at `Grill_Me_on_My_Code_Kannada_Intro.pdf`. It uses a Kannada-compatible font, was visually checked in the local browser rendering, and has one PDF page. The country line says the United States because Pramodh said he lives there; ask before changing it to a country of origin.
+- The current workspace has no `.git` directory, so no local branch or Git remote could be checked. Do not assume the local files have been pushed to a public repository.
+- `.env` exists locally. Never copy its contents into the journal, chat, or source control.
+
+### Merry Shipmas status checked December 17
+
+The selected project is `all-vibes`. Shipmas reported the next step as saving a link anyone can open. It showed no version shipped, no real users recorded, and the first-link, feedback, and submission steps still open. It also showed a required public GitHub repository URL for the Nebius challenge. The feedback gate showed 0 of 2 builders tested, 0 of 2 reviews received, and 0 of 1 feedback-driven change logged. Submissions close Sunday, December 20, 2026 at 2:59 AM Eastern Time, according to the project tool.
+
+The ASI:One chat was tested by Pramodh, but it has not yet been saved as the project's public link. The browser app has no verified public URL. Save only a link that opens successfully for another person. Do not deploy or publish without Pramodh's approval.
+
+### Scope and constraints to keep
+
+- Build the answer-dependent behavior interview before adding more quiz questions.
+- CLI should support a local repository. The browser flow can fetch and validate public repository source in a controlled sandbox. Running arbitrary repositories is not required for the first working question.
+- Keep Luxor as a side proof of concept and integrate it near the end if the core demo is working. Pramodh said he has $100 in Luxor credit, but do not consume credits without explicit approval.
+- Atlassian Rovo and Fetch.ai agent-to-agent collaboration is exploratory and deferred for a later discussion. It is not current implementation scope.
+- Keep secrets in environment variables. Never disable security controls, commit keys, deploy, publish, push to a remote, or spend credits without the required authorization.
+
+### Resume checklist
+
+1. Read this latest handoff first, then review `PRODUCT_VISION.md`, `SHIPMAS_ARCHITECTURE.md`, and `SHIPMAS_TEST_PLAN.md` as needed.
+2. Ask Pramodh for the new Fetch.ai handle only if the next task needs it.
+3. Implement one answer-aware follow-up for the supported branch, then test correct, incorrect, and uncertain answers plus a related transfer case.
+4. Fix the test configuration so the mocked Nebius tests are independent of `.env`; verify both chat and Responses modes without printing secrets.
+5. Get the smallest shareable link working, record it in the Shipmas project after verifying it, then continue the required user testing and feedback loop.
+
+## December 17, 2026 - resumed session
+
+### Test isolation fix
+
+Four Nebius tests failed when `.env` was loaded because `NEBIUS_API_STYLE=responses` leaked into fixtures that mock chat-completions replies. `PipelineTests.setUp` now pins `NEBIUS_API_STYLE=chat` for chat-shaped tests while the Responses tests keep overriding it explicitly. Both intended API paths stay covered, no credentials are printed, and the suite passes with and without `.env`.
+
+### Answer-aware behavior follow-up
+
+`behavior_demo.py` now distinguishes correct, incorrect, and unclear first answers. An unclear answer no longer receives the wrong-answer hint; it gets a targeted prompt to make a checkable yes/no prediction against the cited comparison line. The transfer question's wording follows the initial outcome (direct reversal, apply what was corrected, or apply the comparison in reverse), and the debrief labels an unclear transfer answer as `unclear` without awarding credit. Explanations remain ungraded.
+
+New tests cover the correct, wrong, unclear, and unclear-transfer paths. Local totals are now 45 tests passing with and without `.env` (the server suite's loopback HTTP test ran outside the sandbox with approval). A live CLI run against `pramodh-bn/conversation-sparring` at pinned commit `f06aa89196865af2573a1ef62e3e265a9a000d83` exercised the unclear path: targeted follow-up, clarified prediction, reverse-direction transfer correct, in 1.138 seconds of machine time.
+
+Still open: the public link (ASI:One handle changed and was not provided), the Shipmas feedback loop, deployment/public repo proof, and the wider multi-turn behavior interview beyond this supported branch.
+
+## December 17, 2026 - agent reachability fix and public link
+
+Pramodh supplied the agent address `agent1q2trel9sp570t26zhmc99u467qksvwg5ruhkx8fndgms66as3erxg48tusp`. The Agentverse almanac and profile confirmed it is active, mailbox type, with Chat Protocol registered, handle `grillmycode`, display name `grillmycode`, and status running. The direct link `https://asi1.ai/ai/grillmycode` returned HTTP 200 after one transient 429. The `all-vibes` Shipmas project public URL was saved as `https://asi1.ai/ai/grillmycode` and the link check passed.
+
+An avatar (`grillmycode-avatar.png`, 512x512) and banner (`grillmycode-banner.png`, 1320x220) were drawn locally as code-rendered PNGs because no image-generation tool or `OPENAI_API_KEY` was available.
+
+### "Could not reach the agent" diagnosis
+
+- No local `fetch_agent.py` process was running; a mailbox agent only answers while its process is connected to the Agentverse mailbox.
+- The agent environment could not start: `grpcio` 1.86.1's `cygrpc` DLL was blocked by the machine's Application Control policy. Older wheels load normally; `grpcio==1.72.1` was pinned in `.venv-agent` and `uagents` imports again.
+- The address derived from `AGENT_SEED` in `.env` matches the supplied address exactly.
+- `fetch_agent.py` was started hidden with the `.env` variables in its process environment; logs are `agent-run.local` and `agent-run-err.local` (ignored by `*.local`). It logged mailbox client startup, active registration, and published AgentChatProtocol manifest, with no mailbox connection errors. It must stay running for ASI:One to reach the agent.
+- A spare working environment `.venv-fetch` was created during diagnosis; recursive deletion was blocked by policy, so it remains in the workspace. It can be removed manually.
+
+### Multi-turn agent follow-up
+
+The first live ASI:One chat showed the agent reachable and the initial cited question working, but an answer such as "Yes it does" was treated as a new request and got "Send exactly one public GitHub repository URL". `fetch_interview.py` now keeps in-memory per-sender interview state (1 hour TTL, 500 sessions max, lock-protected) and `fetch_agent.py` routes messages through it: URL starts an interview, answers get the same correct / wrong / unclear branches as the CLI, transfer answers end with a debrief and clear the session. `read_choice` no longer treats ordinary explanations containing "not" or "or" as uncertain, while "not sure", "not exactly", "yes or no", and similar still count as unclear. The unsupported-repository message now names the missing `app/session.py` prototype requirement instead of "cannot verify this demo". The agent process was restarted with the new code. All 54 tests pass, and a live run against `conversation-sparring` completed start, hint, retry, transfer, and debrief with real pinned citations.
+
+### Mention prefix fix
+
+A live screenshot showed "@grillmycode yes" still classified as unclear: ASI:One includes the @handle mention in the ChatMessage text, so the answer did not start with yes or no. `strip_mentions` now removes @mentions and a leading bare `grillmycode` handle before URL detection and answer classification. The agent was restarted; 56 tests pass.
+
+### Architecture realignment: Nebius question set and Luxor sandbox
+
+Pramodh flagged that the Fetch agent had drifted into a narrow deterministic single-branch demo that used neither Nebius nor Luxor. `fetch_interview.py` was rewritten to run the shared five-question pipeline (`grill.run_with_evidence`) on a repository URL: Nebius Token Factory generates and phrases the five questions, Python verifies each cited line, and the agent replies with the set of five questions, source links, and the Nebius model ID, latency, and completion tokens. Numbered answers (`1) ... 5) ...`) are graded after a pinned-commit refetch with `score_answers`; the reply shows the score and each expected value.
+
+`luxor_sandbox.py` adds the optional Luxor Sandbox action. Sending `sandbox` during a session creates a disposable Luxor Linux VM, downloads the bounded tarball of the pinned commit, runs one check command (`python3 -m unittest discover -s tests -q` when `tests/` exists, otherwise `python3 -m compileall -q .`) under a 25-second command timeout and 60-second exec timeout, returns command, exit code, duration, and bounded output, and terminates the session via the context manager. No credentials are passed into the guest. `luxor-ai==1.12.3` was installed into `.venv-agent`; installing it upgraded `grpcio` back to 1.86.1, so `grpcio==1.72.1` was reinstalled. `LUXOR_API_KEY` is not present in the process, user, machine, or `.env`, so the sandbox action currently replies "not run (LUXOR_API_KEY is not configured on this server.)" and has not yet executed a real VM.
+
+All 65 tests pass. A live run against `conversation-sparring` returned five Nebius-verified questions in 3.00s (model 2.65s) and graded a numbered reply 4/5. The agent was restarted with the new code.
+
+### Branch-prediction coach (peer-review example)
+
+The peer-review PDF (`Grill_Me_Peer_Review.pdf`) describes the next product step: a coach that picks one real branch, asks for a prediction, adapts its next question to the builder's explanation, then asks a fresh case without a hint and a design reflection. The worked example is this prototype's own `server.py` session-expiry logic.
+
+`coach.py` implements that flow. `verified_session_lines` finds and verifies `SESSION_TTL = 60 * 60`, the cleanup comparison, and the grading comparison (`if session is None or monotonic() - session.created >= SESSION_TTL:`) in `server.py`; if any line changes shape the coach refuses to cite it. The conversation asks whether grading begins at exactly 3,600 seconds, gives an equality hint after a wrong or unclear prediction, asks the missing-ID fresh case without a hint, asks what to check before predicting, asks why expiry is checked server-side at read time, and closes with a debrief. Nebius phrases the prediction turns from the builder's last message and the verified lines; the first turn shows the model and latency. Output is validated (must contain the grading line reference and the required question shape), with a clearly labeled template fallback if Nebius fails. A 300-token cap caused `status=incomplete` because reasoning used the budget; the cap is now 2048.
+
+`luxor_sandbox.py` gained `run_session_boundary_check`, which uploads compressed `server.py` and `grill.py` into a fresh Luxor VM and runs the real `grade_interview` at 3,600 seconds and with a missing session ID. `agent_router.py` routes `coach`/`demo` to the coach, repository URLs to the five-question interview, and answers to the active session. 80 tests pass; live coach turns phrased by Nebius cited `server.py:80` and followed the wrong-answer hint path. The agent was restarted. The Luxor boundary check still cannot run until `LUXOR_API_KEY` is added to `.env`.
+
+### Luxor verified live
+
+Pramodh added `LUXOR_API_KEY` to `.env` (prefix valid). Both Luxor paths ran in real disposable VMs:
+
+- Coach boundary check: exit 0 in 4.69s. The real `server.py` raised `This interview has expired. Start a new one.` for a session created 3,600 seconds ago and for a missing session ID.
+- Pinned repository check on `conversation-sparring` at commit `f06aa89`: exit 0 in 1.08s, command `python3 -m compileall -q .`.
+
+Luxor emitted a `RESTRICTED_NETWORK` sandbox warning, which is expected on event credits. The agent was restarted so its process environment includes `LUXOR_API_KEY`.

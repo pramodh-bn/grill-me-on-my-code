@@ -1,0 +1,10 @@
+[project]
+name = "grill-me-on-my-code"
+version = "0.1.0"
+description = "Evidence-verified interview questions for public GitHub repositories"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false

@@ -1,0 +1,131 @@
+import unittest
+
+from fetch_interview import InterviewStore, START_HINT, parse_numbered_answers, strip_mentions
+from grill import GateError
+
+COMMIT = 'a' * 40
+URL = 'https://github.com/example/repo'
+SOURCES = {'config.py': 'TIMEOUT = 30\nMAX_RETRIES = 3\nRETRY_BACKOFF = 2\nQUEUE_LIMIT = 10\nPAGE_SIZE = 25\n'}
+ITEMS = [
+    {'id': f'F{index}', 'question': f'Question {index}?', 'value': value,
+     'path': 'config.py', 'line': index,
+     'citation': f'https://github.com/example/repo/blob/{COMMIT}/config.py#L{index}'}
+    for index, value in enumerate(('30', '3', '2', '10', '25'), start=1)
+]
+RESULT = {
+    'repository': URL, 'commit': COMMIT, 'model': 'served/model', 'partial_scan': False,
+    'questions': ITEMS, 'seconds': {'total': 1.5},
+    'model_run': {'provider': 'Nebius Token Factory', 'model': 'served/model',
+                  'latencyMs': 1200, 'completionTokens': 42},
+}
+
+
+class FetchInterviewTests(unittest.TestCase):
+    def setUp(self):
+        self.fetches = []
+
+        def fake_fetch(owner, repo, pinned_commit=None):
+            self.fetches.append((owner, repo, pinned_commit))
+            return pinned_commit, SOURCES, False
+
+        self.sandbox_calls = []
+        self.store = InterviewStore(
+            run_fn=lambda url: (RESULT, SOURCES),
+            fetch_fn=fake_fetch,
+            sandbox_fn=self.fake_sandbox,
+        )
+
+    def fake_sandbox(self, owner, repo, commit, sources):
+        self.sandbox_calls.append((owner, repo, commit, sources))
+        return {'ran': True, 'command': 'python3 -m unittest discover -s tests -q', 'commit': commit,
+                'exitCode': 0, 'ok': True, 'durationSeconds': 4.2, 'stdout': 'OK\nRan 2 tests', 'stderr': ''}
+
+    def test_start_returns_five_questions_with_nebius_proof(self):
+        reply = self.store.handle('sender-a', f'Interview {URL}')
+        self.assertIn('Five source-verified questions', reply)
+        self.assertIn('Nebius Token Factory served/model', reply)
+        self.assertIn('(1.20s, 42 completion tokens)', reply)
+        for index, item in enumerate(ITEMS, start=1):
+            self.assertIn(f'{index}. {item["question"]}', reply)
+            self.assertIn(item['citation'], reply)
+        self.assertIn('sandbox', reply)
+
+    def test_numbered_answers_are_graded_after_pinned_recheck(self):
+        self.store.handle('sender-a', URL)
+        reply = self.store.handle('sender-a', '@grillmycode 1) 30 seconds 2) 3 3) 2 4) 10 5) 25')
+        self.assertIn('Score: 5/5 (100%)', reply)
+        self.assertIn('1. surfaced: expected 30', reply)
+        self.assertEqual(self.fetches, [('example', 'repo', COMMIT)])
+        self.assertEqual(self.store.handle('sender-a', '1) 30'), START_HINT)
+
+    def test_partial_answers_score_only_surfaced_facts(self):
+        self.store.handle('sender-a', URL)
+        reply = self.store.handle('sender-a', '1) 30 seconds\n3) 2')
+        self.assertIn('Score: 2/5 (40%)', reply)
+        self.assertIn('2. missing: expected 3', reply)
+        self.assertIn('4. missing: expected 10', reply)
+
+    def test_unnumbered_reply_asks_for_numbers_and_keeps_session(self):
+        self.store.handle('sender-a', URL)
+        reply = self.store.handle('sender-a', 'maybe 30')
+        self.assertIn('numbered answers', reply)
+        self.assertIn('Score: 1/5', self.store.handle('sender-a', '1) 30'))
+
+    def test_sandbox_command_runs_check_and_keeps_session(self):
+        self.store.handle('sender-a', URL)
+        reply = self.store.handle('sender-a', '@grillmycode sandbox')
+        self.assertIn('Luxor sandbox check at commit aaaaaaa: exit 0 in 4.2s.', reply)
+        self.assertIn('Command: python3 -m unittest discover -s tests -q', reply)
+        self.assertIn('OK', reply)
+        self.assertEqual(self.sandbox_calls, [('example', 'repo', COMMIT, SOURCES)])
+        self.assertIn('Score: 5/5', self.store.handle('sender-a', '1) 30 2) 3 3) 2 4) 10 5) 25'))
+
+    def test_sandbox_not_configured_reports_reason(self):
+        self.store._sandbox = lambda *args: {'ran': False, 'reason': 'LUXOR_API_KEY is not configured on this server.'}
+        self.store.handle('sender-a', URL)
+        reply = self.store.handle('sender-a', 'sandbox')
+        self.assertIn('Luxor sandbox: not run', reply)
+        self.assertIn('LUXOR_API_KEY', reply)
+
+    def test_changed_pinned_commit_refuses_score(self):
+        self.store.handle('sender-a', URL)
+        self.store._fetch = lambda owner, repo, pinned_commit=None: ('b' * 40, SOURCES, False)
+        with self.assertRaisesRegex(GateError, 'Pinned commit changed'):
+            self.store.handle('sender-a', '1) 30')
+
+    def test_plain_message_without_session_returns_start_hint(self):
+        self.assertEqual(self.store.handle('sender-a', 'hello'), START_HINT)
+
+    def test_sessions_are_per_sender_and_new_url_restarts(self):
+        self.store.handle('sender-a', URL)
+        self.assertEqual(self.store.handle('sender-b', '1) 30'), START_HINT)
+        restarted = self.store.handle('sender-a', 'Try https://github.com/example/repo')
+        self.assertIn('Five source-verified questions', restarted)
+
+    def test_failed_run_raises_without_creating_session(self):
+        def boom(url):
+            raise GateError('Only 2 verified candidate facts found; need five.')
+
+        self.store._run = boom
+        with self.assertRaises(GateError):
+            self.store.handle('sender-a', URL)
+        self.assertEqual(self.store.handle('sender-a', '1) 30'), START_HINT)
+
+    def test_expired_sessions_are_pruned(self):
+        self.store = InterviewStore(ttl_seconds=0, run_fn=lambda url: (RESULT, SOURCES))
+        self.store.handle('sender-a', URL)
+        self.assertEqual(self.store.handle('sender-a', '1) 30'), START_HINT)
+
+    def test_strip_mentions_and_numbered_parser(self):
+        for raw, expected in (('@grillmycode 1) 30', '1) 30'),
+                              ('grillmycode: 2) 3', '2) 3'),
+                              ('1) 30 @grillmycode', '1) 30')):
+            with self.subTest(raw=raw):
+                self.assertEqual(strip_mentions(raw), expected)
+        self.assertEqual(parse_numbered_answers('1) 30 2) 3', 5), {1: '30', 2: '3'})
+        self.assertEqual(parse_numbered_answers('1. version 1.2 is fine', 5), {1: 'version 1.2 is fine'})
+        self.assertEqual(parse_numbered_answers('9) ignored 1) kept', 5), {1: 'kept'})
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,82 @@
+import unittest
+
+from agent_router import HELP_TEXT, AgentRouter
+from coach import CoachStore
+from fetch_interview import InterviewStore
+
+COACH_SOURCE = (
+    "SESSION_TTL = 60 * 60\n"
+    "if now - session.created >= SESSION_TTL:\n"
+    "    del sessions[key]\n"
+    "if session is None or monotonic() - session.created >= SESSION_TTL:\n"
+    "    raise LookupError('expired')\n"
+)
+COMMIT = 'a' * 40
+URL = 'https://github.com/example/repo'
+SOURCES = {'config.py': 'TIMEOUT = 30\nMAX_RETRIES = 3\nRETRY_BACKOFF = 2\nQUEUE_LIMIT = 10\nPAGE_SIZE = 25\n'}
+ITEMS = [
+    {'id': f'F{index}', 'question': f'Question {index}?', 'value': value,
+     'path': 'config.py', 'line': index,
+     'citation': f'https://github.com/example/repo/blob/{COMMIT}/config.py#L{index}'}
+    for index, value in enumerate(('30', '3', '2', '10', '25'), start=1)
+]
+RESULT = {
+    'repository': URL, 'commit': COMMIT, 'model': 'served/model', 'partial_scan': False,
+    'questions': ITEMS, 'seconds': {'total': 1.5},
+    'model_run': {'provider': 'Nebius Token Factory', 'model': 'served/model',
+                  'latencyMs': 1200, 'completionTokens': 42},
+}
+
+
+class AgentRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.fetches = []
+        interviews = InterviewStore(
+            run_fn=lambda url: (RESULT, SOURCES),
+            fetch_fn=lambda owner, repo, pinned_commit=None: (
+                self.fetches.append((owner, repo, pinned_commit)) or (pinned_commit, SOURCES, False)),
+            sandbox_fn=lambda *args: {'ran': False, 'reason': 'LUXOR_API_KEY is not configured on this server.'},
+        )
+        coach = CoachStore(
+            phrase_fn=None,
+            source_reader=lambda: COACH_SOURCE,
+            sandbox_fn=lambda files: {'ran': False, 'reason': 'LUXOR_API_KEY is not configured on this server.'},
+        )
+        self.router = AgentRouter(interviews=interviews, coach=coach)
+
+    def test_unknown_message_returns_help_text(self):
+        self.assertEqual(self.router.handle('sender-a', 'hello'), HELP_TEXT)
+
+    def test_coach_command_starts_coach_and_answers_route_to_it(self):
+        first = self.router.handle('sender-a', '@grillmycode coach')
+        self.assertIn('You submit at exactly 3,600 seconds. Does grading begin?', first)
+        self.assertIn('server.py:4', first)
+        fresh = self.router.handle('sender-a', 'no')
+        self.assertIn('its ID is missing', fresh)
+
+    def test_url_routes_to_five_question_interview_and_grades(self):
+        reply = self.router.handle('sender-a', f'Interview {URL}')
+        self.assertIn('Five source-verified questions', reply)
+        self.assertIn('Nebius Token Factory served/model', reply)
+        graded = self.router.handle('sender-a', '1) 30 2) 3 3) 2 4) 10 5) 25')
+        self.assertIn('Score: 5/5 (100%)', graded)
+        self.assertEqual(self.fetches, [('example', 'repo', COMMIT)])
+
+    def test_switching_between_coach_and_interview_clears_the_other_session(self):
+        self.router.handle('sender-a', 'coach')
+        interview = self.router.handle('sender-a', URL)
+        self.assertIn('Five source-verified questions', interview)
+        self.assertFalse(self.router.coach.has_session('sender-a'))
+        coach = self.router.handle('sender-a', 'coach')
+        self.assertIn('Does grading begin?', coach)
+        self.assertFalse(self.router.interviews.has_session('sender-a'))
+
+    def test_coach_sandbox_command_reports_not_configured(self):
+        self.router.handle('sender-a', 'coach')
+        reply = self.router.handle('sender-a', 'sandbox')
+        self.assertIn('Luxor sandbox: not run', reply)
+        self.assertIn('LUXOR_API_KEY', reply)
+
+
+if __name__ == '__main__':
+    unittest.main()
